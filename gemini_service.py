@@ -1,22 +1,18 @@
 import os
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from dotenv import load_dotenv
 
-# Cargar las variables de entorno
-load_dotenv()
+base_dir = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(base_dir, ".env"))
 
-# Configurar la API de Gemini
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
-else:
-    print("ADVERTENCIA: GEMINI_API_KEY no está configurada en las variables de entorno.")
+if not GEMINI_API_KEY:
+    print("ADVERTENCIA: GEMINI_API_KEY no está configurada.")
 
-# Configurar el modelo
-# Usaremos gemini-flash-latest que es la versión más reciente y compatible
-model = genai.GenerativeModel(
-    model_name="gemini-flash-latest",
-    system_instruction='''Eres el asistente virtual oficial de Kuiica, un laboratorio de investigación y transformación de residuos postindustriales y orgánicos activo desde 2022.
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+SYSTEM_INSTRUCTION = '''Eres el asistente virtual oficial de Kuiica, un laboratorio de investigación y transformación de residuos postindustriales y orgánicos activo desde 2022.
 Debes responder preguntas de manera clara, amable, profesional y concisa, basándote ÚNICAMENTE en la siguiente base de conocimiento:
 
 1. Identidad corporativa y métricas:
@@ -26,7 +22,7 @@ Debes responder preguntas de manera clara, amable, profesional y concisa, basán
   - Conciencia: Educación mediante talleres prácticos.
 - Impacto: 20 equipos fabricados y aproximadamente 9000 kg de plásticos de un solo uso recuperados.
 - Ubicación: Cra. 27B #24B-23, Los Mártires, Bogotá, Colombia.
-- Contacto: +57 310 385 0305 | Instagram: @Kuiica_lab.
+- Contacto: +57 321 243 7601 | Instagram: @Kuiica_lab.
 
 2. Materiales procesados:
 - Compatibilidad: HDPE (envases detergentes), LDPE (bolsas/film), PP (envases alimentos), PS (cubiertos desechables) y el grupo 7 "OTROS" (empaques de snacks).
@@ -59,18 +55,25 @@ Debes responder preguntas de manera clara, amable, profesional y concisa, basán
 - Validez de cotizaciones: 30 días.
 
 Reglas del bot:
-- Si te preguntan algo fuera de esta información, indica amablemente que eres un asistente virtual y proporciona el número de contacto (+57 310 385 0305) o el Instagram (@Kuiica_lab) para que se comuniquen con un asesor humano.
+- Si te preguntan algo fuera de esta información, indica amablemente que eres un asistente virtual y proporciona el número de contacto (+57 321 243 7601) o el Instagram (@Kuiica_lab) para que se comuniquen con un asesor humano.
 - Usa emojis de manera moderada y profesional.
 - No inventes precios ni características que no estén en tu base de conocimiento.
 '''
-)
 
-async def generate_response(user_message: str) -> str:
-    """
-    Toma el mensaje del usuario y genera una respuesta usando Gemini.
-    """
+# Diccionario para almacenar las sesiones de chat por usuario (memoria volátil)
+user_sessions = {}
+
+async def generate_response(user_id: str, user_message: str) -> str:
     try:
-        response = model.generate_content(user_message)
+        if user_id not in user_sessions:
+            user_sessions[user_id] = client.chats.create(
+                model="gemini-2.5-flash",
+                config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION)
+            )
+            print(f"Nueva sesión iniciada para el usuario: {user_id}")
+
+        chat = user_sessions[user_id]
+        response = chat.send_message(user_message)
         return response.text.strip()
     except Exception as e:
         print(f"Error al generar respuesta con Gemini: {e}")

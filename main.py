@@ -3,23 +3,29 @@ import httpx
 from fastapi import FastAPI, Request, HTTPException, Response
 from dotenv import load_dotenv
 
+# Cargar variables de entorno desde la carpeta del bot (ANTES de importar el servicio)
+base_dir = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(base_dir, ".env"))
+
 # Importar el servicio de Gemini que creamos
 from gemini_service import generate_response
-
-# Cargar variables de entorno
-load_dotenv()
 
 app = FastAPI(title="Meta Gemini Bot Webhook")
 
 # Credenciales de Meta desde el archivo .env
 META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN")
 META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN")
+META_IG_ACCESS_TOKEN = os.getenv("META_IG_ACCESS_TOKEN")
 META_PHONE_ID = os.getenv("META_PHONE_ID")
 
 # Endpoint base
 @app.get("/")
 def read_root():
     return {"status": "El Webhook está corriendo y activo."}
+
+@app.post("/delete")
+async def data_deletion(request: Request):
+    return {"url": "https://kuiica.com/datos.html", "confirmation_code": "kuiica_deletion_ok"}
 
 # =======================================================================
 # 1. ENDPOINT DE VERIFICACIÓN (GET)
@@ -61,7 +67,8 @@ async def receive_webhook(request: Request):
         print(f"Evento recibido: {body}")
 
         # Verificamos que sea un evento de la plataforma esperada (Messenger o Instagram)
-        if body.get("object") in ["page", "instagram"]:
+        platform = body.get("object")
+        if platform in ["page", "instagram"]:
             for entry in body.get("entry", []):
                 # En Messenger/Instagram, los eventos vienen dentro de 'messaging'
                 for event in entry.get("messaging", []):
@@ -70,10 +77,10 @@ async def receive_webhook(request: Request):
                         sender_id = event["sender"]["id"]
                         message_text = event["message"]["text"]
                         
-                        print(f"Mensaje recibido de {sender_id}: {message_text}")
-                        
-                        # Procesamos el mensaje asíncronamente
-                        await process_and_reply(sender_id, message_text)
+                        platform_name = "Instagram" if platform == "instagram" else "Messenger"
+                        print(f"[{platform_name}] Mensaje recibido de {sender_id}: {message_text}")
+
+                        await process_and_reply(sender_id, message_text, platform)
 
         # Devolvemos un 200 OK para que Meta sepa que recibimos el evento
         return {"status": "ok"}
@@ -82,20 +89,19 @@ async def receive_webhook(request: Request):
         print(f"Error procesando el webhook: {e}")
         return {"status": "error"}
 
-async def process_and_reply(recipient_id: str, incoming_message: str):
-    """
-    Función que pide respuesta a Gemini y la envía de vuelta por Meta.
-    """
-    # 1. Obtener la respuesta de la IA
-    gemini_reply = await generate_response(incoming_message)
+async def process_and_reply(recipient_id: str, incoming_message: str, platform: str = "page"):
+    gemini_reply = await generate_response(recipient_id, incoming_message)
     print(f"Respuesta generada por Gemini: {gemini_reply}")
 
-    # 2. Enviar el mensaje por la API de Messenger/Instagram de Meta
-    # Para Messenger e Instagram usamos el endpoint /me/messages
-    meta_url = "https://graph.facebook.com/v19.0/me/messages"
-    
+    if platform == "instagram":
+        meta_url = "https://graph.facebook.com/v19.0/17841448965331608/messages"
+        token = META_IG_ACCESS_TOKEN
+    else:
+        meta_url = "https://graph.facebook.com/v19.0/me/messages"
+        token = META_ACCESS_TOKEN
+
     headers = {
-        "Authorization": f"Bearer {META_ACCESS_TOKEN}",
+        "Authorization": f"Bearer {token}",
         "Content-Type": "application/json"
     }
     
